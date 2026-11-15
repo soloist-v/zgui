@@ -22,6 +22,7 @@ use std::rc::Rc;
 use zgui_geom::{Device, DevicePx, Rect};
 use zgui_reactive::{LocalStorage, Signal};
 use zgui_vocab::Timestamp;
+use zgui_vocab::text::TextSpan;
 
 use crate::id::NodeId;
 use crate::scroll::{ScrollBehavior, ScrollPosition, ScrollTarget};
@@ -238,6 +239,9 @@ pub trait ViewHost {
     /// Like everything else that writes here, this is carried out in the frame it schedules rather
     /// than before the call returns.
     fn set_value(&self, node: NodeId, text: &str);
+
+    /// Colors the text ranges for a matching snapshot of this editor's value.
+    fn set_text_colors(&self, _node: NodeId, _text: String, _colors: Vec<TextSpan<[u8; 3]>>) {}
 
     /// How many animations and transitions are currently running on this node.
     fn running_animations(&self, node: NodeId) -> usize;

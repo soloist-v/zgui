@@ -357,6 +357,9 @@ impl Builder<'_> {
         .with_text(text);
         node.source = Some(self.document.store().key_of(index));
         let key = self.store.insert(node);
+        if let Some(brushes) = zgui_dom::text::node::text_brushes(self.document.store(), index) {
+            self.store.set_text_brushes(key, Some(brushes.clone()));
+        }
         counter::bump(Counter::BoxesRebuilt);
         Some(Placed {
             key,

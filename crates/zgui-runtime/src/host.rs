@@ -23,6 +23,7 @@ use zgui_reactive::{LocalStorage, Signal};
 use zgui_view::host::{FocusMove, FocusTrapId, FocusTrapOptions, FrameRequestId, Repeat, TimerId};
 use zgui_view::{DocumentId, NodeId, ScrollBehavior, ScrollPosition, ScrollTarget, ViewHost};
 use zgui_vocab::Timestamp;
+use zgui_vocab::text::TextSpan;
 
 mod entering;
 
@@ -95,6 +96,15 @@ pub enum Command {
         /// The text it should hold.
         text: String,
     },
+    /// Apply foreground colors to a snapshot of an editable node.
+    SetTextColors {
+        /// The editable node.
+        node: NodeId,
+        /// The snapshot the colors were computed against.
+        text: String,
+        /// The foreground colors and byte ranges in that snapshot.
+        colors: Vec<TextSpan<[u8; 3]>>,
+    },
     /// Dispatch an event on this node through the ordinary capture, target and bubble path.
     Synthesize {
         /// The node to aim it at.
@@ -146,6 +156,12 @@ impl core::fmt::Debug for Command {
                 .debug_struct("SetValue")
                 .field("node", node)
                 .field("text", &Redacted(text.len()))
+                .finish(),
+            Self::SetTextColors { node, text, colors } => formatter
+                .debug_struct("SetTextColors")
+                .field("node", node)
+                .field("text", &Redacted(text.len()))
+                .field("ranges", &colors.len())
                 .finish(),
             Self::Synthesize { node, event } => formatter
                 .debug_struct("Synthesize")
@@ -817,6 +833,12 @@ impl ViewHost for RuntimeHost {
             node,
             text: text.to_owned(),
         });
+    }
+
+    fn set_text_colors(&self, node: NodeId, text: String, colors: Vec<TextSpan<[u8; 3]>>) {
+        if self.key_of(node).is_some() {
+            self.issue(Command::SetTextColors { node, text, colors });
+        }
     }
 
     fn running_animations(&self, node: NodeId) -> usize {

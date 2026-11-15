@@ -55,6 +55,9 @@ pub fn ResizablePanel(
     /// Where to record this component's own element.
     #[prop(optional)]
     node_ref: Option<NodeRef>,
+    /// Position among the group's panels and handles. Set it on every child of a dynamic group.
+    #[prop(optional)]
+    order: Option<u64>,
     /// Classes merged after the panel's own.
     #[prop(into, optional)]
     class: Classes,
@@ -68,7 +71,8 @@ pub fn ResizablePanel(
     let element = node_ref.unwrap_or_default();
     let context = ResizableContext::current();
     let bound = PanelBound::new(min_size.clamp(0.0, 100.0), max_size.clamp(0.0, 100.0));
-    let id = context.map(|group| group.register_panel(bound, default_size.clamp(0.0, 100.0)));
+    let id =
+        context.map(|group| group.register_panel_at(bound, default_size.clamp(0.0, 100.0), order));
 
     // A floor in pixels is a share that changes with the group, so it is watched rather than
     // worked out once.

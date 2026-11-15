@@ -54,6 +54,8 @@ pub struct Columns {
     pub custom_states: PagedVec<NodeKey, CustomStates>,
     /// Text content, for text nodes.
     pub text: PagedVec<NodeKey, Option<Box<str>>>,
+    /// Foreground brush overrides for ranges in a text node.
+    pub(crate) text_brushes: PagedVec<NodeKey, Option<crate::text::node::TextBrushes>>,
     /// The boxes this node generated, in document order.
     pub boxes: PagedVec<NodeKey, BoxList>,
     /// What this node means, for the accessibility projection.
@@ -92,6 +94,7 @@ impl Columns {
             inline_style: PagedVec::for_domain(domain),
             custom_states: PagedVec::for_domain(domain),
             text: PagedVec::for_domain(domain),
+            text_brushes: PagedVec::for_domain(domain),
             boxes: PagedVec::for_domain(domain),
             semantics: PagedVec::for_domain(domain),
             listeners: PagedVec::for_domain(domain),
@@ -114,6 +117,7 @@ impl Columns {
             + self.inline_style.pages()
             + self.custom_states.pages()
             + self.text.pages()
+            + self.text_brushes.pages()
             + self.boxes.pages()
             + self.semantics.pages()
             + self.listeners.pages()
@@ -134,6 +138,7 @@ impl Columns {
         self.inline_style.clear(key);
         self.custom_states.clear(key);
         self.text.clear(key);
+        self.text_brushes.clear(key);
         self.boxes.clear(key);
         self.semantics.clear(key);
         self.listeners.clear(key);
@@ -157,6 +162,7 @@ impl Columns {
         self.inline_style.compact_by(Option::is_none);
         self.custom_states.compact_by(CustomStates::is_empty);
         self.text.compact();
+        self.text_brushes.compact();
         self.boxes.compact_by(BoxList::is_empty);
         self.semantics.compact_by(Option::is_none);
         self.listeners.compact_by(ListenerSet::is_empty);

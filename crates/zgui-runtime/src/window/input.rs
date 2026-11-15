@@ -805,6 +805,16 @@ impl Window {
                     self.report_caret();
                 }
             }
+            Command::SetTextColors { node, text, colors } => {
+                if let Some(key) = zgui_view_dom::id::to_document(node) {
+                    let document = self.document.borrow();
+                    let paints = self.text.text_paints();
+                    self.editors
+                        .set_text_colors(&document, key, &text, colors, |rgb| {
+                            paints.solid_slot(rgb).0
+                        });
+                }
+            }
             Command::InstallStylesheet { name, css } => self.install_view_sheet(&name, &css),
             Command::RemoveStylesheet { name } => self.remove_view_sheet(&name),
             Command::Synthesize { node, event } => self.synthesize(node, event, timestamp),

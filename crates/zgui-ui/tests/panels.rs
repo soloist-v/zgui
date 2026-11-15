@@ -311,6 +311,47 @@ fn dragging_a_divider_takes_from_one_panel_and_gives_to_the_other() {
 }
 
 #[test]
+fn a_divider_between_keyed_panels_resizes_the_panels_in_layout_order() {
+    let harness = Harness::open();
+    harness.mount(|| {
+        view! {
+            ResizablePanelGroup {
+                for panel in || [0u64, 1], key = |panel: &u64| *panel {
+                    if move || panel != 0 {
+                        ResizableHandle(order = {panel * 2})
+                    }
+                    ResizablePanel(default_size = 50.0, order = {panel * 2 + 1}) {
+                        text {{panel.to_string()}}
+                    }
+                }
+            }
+        }
+    });
+    let group = harness.only_child();
+    harness.window.place(group, 0.0, 0.0, 400.0, 300.0);
+    let handle = harness.find("zui-resizable__handle");
+    let panels = all_with(&harness, "zui-resizable__panel");
+
+    pointer(
+        &harness,
+        handle,
+        zgui::vocab::EventKind::PointerDown,
+        200.0,
+        0.0,
+    );
+    pointer(
+        &harness,
+        handle,
+        zgui::vocab::EventKind::PointerMove,
+        280.0,
+        0.0,
+    );
+
+    assert_eq!(basis(&harness, panels[0]).as_deref(), Some("70.0000%"));
+    assert_eq!(basis(&harness, panels[1]).as_deref(), Some("30.0000%"));
+}
+
+#[test]
 fn a_divider_stops_at_the_minimum_of_the_panel_it_is_squeezing() {
     let harness = Harness::open();
     let (handle, panels) = split(&harness);

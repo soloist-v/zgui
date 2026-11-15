@@ -168,14 +168,22 @@ fn rewrite(
         return true;
     }
     let text: Box<str> = text.into();
+    let brushes = zgui_dom::text::node::text_brushes(document.store(), index);
     for key in boxes {
         if store.node(key).kind != BoxKind::TextRun {
             return false;
         }
-        if store.node(key).text.as_deref() == Some(&*text) {
+        let text_changed = store.node(key).text.as_deref() != Some(&*text);
+        let brushes_changed = store.text_brushes(key) != brushes;
+        if !text_changed && !brushes_changed {
             continue;
         }
-        store.get_mut(key).expect("a live box").text = Some(text.clone());
+        if text_changed {
+            store.get_mut(key).expect("a live box").text = Some(text.clone());
+        }
+        if brushes_changed {
+            store.set_text_brushes(key, brushes.cloned());
+        }
         forget_flattened(store, key, None);
         mark_dirty(store, key);
         walk.rewritten += 1;

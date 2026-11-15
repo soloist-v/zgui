@@ -597,6 +597,17 @@ impl NodeRef {
         }
     }
 
+    /// Applies foreground colors to UTF-8 ranges in an editable node.
+    ///
+    /// Supply sorted, disjoint ranges and the text they were computed for. The colors apply
+    /// if the value still matches. An empty list clears the colors regardless of the value.
+    /// Use a finite palette so each color can share one brush for the life of the window.
+    pub fn set_text_colors(&self, text: String, colors: Vec<zgui_vocab::text::TextSpan<[u8; 3]>>) {
+        if let Some(bound) = self.bound() {
+            bound.host.set_text_colors(bound.node, text, colors);
+        }
+    }
+
     /// How many animations and transitions are currently running on this node.
     pub fn running_animations(&self) -> usize {
         self.bound()

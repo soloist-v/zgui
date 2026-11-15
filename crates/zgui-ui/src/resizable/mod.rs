@@ -18,13 +18,15 @@ use zgui_ui_primitives::Orientation;
 /// What the resizable group's rules are installed under.
 pub(crate) const SHEET: &str = "zui-resizable";
 
-/// One thing written inside a group, in the order it was written.
+/// One child of a resizable group.
 #[derive(Copy, Clone, PartialEq, Debug)]
 enum Entry {
     /// A panel, with the share of the group it currently takes.
     Panel {
         /// What it is called inside the group.
         id: u64,
+        /// Its position in a group with dynamically built children.
+        order: Option<u64>,
         /// How small and how large it may be.
         bound: PanelBound,
         /// What share of the group its caller asked for.
@@ -40,7 +42,17 @@ enum Entry {
     Handle {
         /// What it is called inside the group.
         id: u64,
+        /// Its position in a group with dynamically built children.
+        order: Option<u64>,
     },
+}
+
+impl Entry {
+    fn order(&self) -> Option<u64> {
+        match self {
+            Self::Panel { order, .. } | Self::Handle { order, .. } => *order,
+        }
+    }
 }
 
 /// What a panel reads to know its share, and a divider to know what it moves.
@@ -48,7 +60,7 @@ enum Entry {
 pub struct ResizableContext {
     /// Which way the panels run.
     direction: Orientation,
-    /// The panels and the dividers, in the order they were written.
+    /// The panels and the dividers, in layout order.
     entries: RwSignal<Vec<Entry>, LocalStorage>,
     /// The next name to hand out.
     next: RwSignal<u64, LocalStorage>,
@@ -80,14 +92,20 @@ impl ResizableContext {
     /// Adds a panel to the end of the group, and takes it out again when its scope goes away.
     #[must_use]
     pub fn register_panel(self, bound: PanelBound, size: f64) -> u64 {
+        self.register_panel_at(bound, size, None)
+    }
+
+    fn register_panel_at(self, bound: PanelBound, size: f64, order: Option<u64>) -> u64 {
         let id = self.mint();
         self.entries.update(|entries| {
             entries.push(Entry::Panel {
                 id,
+                order,
                 bound,
                 declared: size,
                 size,
-            })
+            });
+            entries.sort_by_key(Entry::order);
         });
         self.forget_on_cleanup(id);
         self.rebalance();
@@ -97,9 +115,15 @@ impl ResizableContext {
     /// Adds a divider at the point it was written.
     #[must_use]
     pub fn register_handle(self) -> u64 {
+        self.register_handle_at(None)
+    }
+
+    fn register_handle_at(self, order: Option<u64>) -> u64 {
         let id = self.mint();
-        self.entries
-            .update(|entries| entries.push(Entry::Handle { id }));
+        self.entries.update(|entries| {
+            entries.push(Entry::Handle { id, order });
+            entries.sort_by_key(Entry::order);
+        });
         self.forget_on_cleanup(id);
         id
     }
@@ -191,7 +215,7 @@ impl ResizableContext {
     fn boundary_of(self, handle: u64) -> Option<usize> {
         self.entries.with_untracked(|entries| {
             let at = entries.iter().position(|entry| match entry {
-                Entry::Handle { id } => *id == handle,
+                Entry::Handle { id, .. } => *id == handle,
                 Entry::Panel { .. } => false,
             })?;
             let before = entries[..at]
@@ -273,7 +297,9 @@ impl ResizableContext {
                     .iter()
                     .any(|entry| matches!(entry, Entry::Panel { id: found, .. } if *found == id));
                 entries.retain(|entry| match entry {
-                    Entry::Panel { id: found, .. } | Entry::Handle { id: found } => *found != id,
+                    Entry::Panel { id: found, .. } | Entry::Handle { id: found, .. } => {
+                        *found != id
+                    }
                 });
                 if panel {
                     share_out(entries);

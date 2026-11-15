@@ -14,6 +14,7 @@ use rustc_hash::FxHashMap;
 use zgui_dom::{Document, EverythingMatters, NodeIndex, NodeKey, NodeKind};
 use zgui_edit::document::Projection;
 use zgui_edit::{Editor, Response};
+use zgui_vocab::text::TextSpan;
 use zgui_vocab::{ImeEvent, KeyEvent, Modifiers};
 
 /// The elements this vocabulary lets a person type into.
@@ -515,6 +516,68 @@ impl Editors {
         }
     }
 
+    /// Applies paint ranges to the projected paragraphs without editing the model.
+    pub(crate) fn set_text_colors(
+        &mut self,
+        document: &Document,
+        node: NodeKey,
+        text: &str,
+        colors: Vec<TextSpan<[u8; 3]>>,
+        mut brush: impl FnMut([u8; 3]) -> u32,
+    ) {
+        let Some(index) = document.store().index_of(node) else {
+            return;
+        };
+        if !Self::holds_text(document, node) {
+            return;
+        }
+        let attached = self
+            .attached
+            .entry(node)
+            .or_insert_with(|| Attached::adopt(document, index));
+        if attached.projection.is_masked() {
+            return;
+        }
+        let paragraphs = attached.editor.buffer().paragraphs();
+        if !colors.is_empty() {
+            if !text.split('\n').eq(paragraphs.iter().map(String::as_str)) {
+                return;
+            }
+            let mut end = 0;
+            for color in &colors {
+                let range = &color.range;
+                if range.start < end
+                    || range.is_empty()
+                    || !text.is_char_boundary(range.start)
+                    || !text.is_char_boundary(range.end)
+                {
+                    return;
+                }
+                end = range.end;
+            }
+        }
+        let _ = document.edit(&EverythingMatters, |edit| {
+            let mut colors = colors.into_iter().peekable();
+            let mut start = 0;
+            for (&node, paragraph) in attached.projection.nodes().iter().zip(paragraphs) {
+                let end = start + paragraph.len() + 1;
+                let mut brushes = Vec::new();
+                while let Some(span) = colors.peek().filter(|span| span.range.start < end) {
+                    brushes.push(TextSpan {
+                        range: span.range.start.max(start) - start..span.range.end.min(end) - start,
+                        value: brush(span.value),
+                    });
+                    if span.range.end > end {
+                        break;
+                    }
+                    colors.next();
+                }
+                edit.set_text_brushes(node, (!brushes.is_empty()).then(|| brushes.into()));
+                start = end;
+            }
+        });
+    }
+
     /// Runs one thing against an element's model and writes the result out.
     ///
     /// A read-only element reaches here only with a command that keeps its text.
@@ -679,6 +742,7 @@ impl Attached {
 mod tests {
     use zgui_dom::{Document, EverythingMatters, NodeIndex};
     use zgui_interned::ElementName;
+    use zgui_vocab::text::TextSpan;
     use zgui_vocab::{Key, KeyCode, KeyEvent, Modifiers, NamedKey, PhysicalKey};
 
     use super::Editors;
@@ -718,6 +782,47 @@ mod tests {
         zgui_dom::text::text_of(document.store(), node)
             .unwrap_or_default()
             .to_owned()
+    }
+
+    #[test]
+    fn colors_follow_utf8_paragraphs_and_reject_stale_snapshots() {
+        let text = "猫\nxyz";
+        let (document, field) = field("editor", &[text]);
+        let key = document.store().key_of(field);
+        let mut editors = Editors::new();
+        editors.select(&document, key, 4..6);
+        let colors = vec![TextSpan {
+            range: 0..6,
+            value: [42; 3],
+        }];
+        editors.set_text_colors(&document, key, text, colors.clone(), |_| 9);
+        let store = document.store();
+        let first = store.core(field).first_child().unwrap();
+        let second = store.core(first).next_sibling().unwrap();
+        let brush = |node| zgui_dom::text::node::text_brushes(document.store(), node);
+        assert_eq!(
+            &**brush(first).unwrap(),
+            &[TextSpan {
+                range: 0..4,
+                value: 9
+            }]
+        );
+        assert_eq!(
+            &**brush(second).unwrap(),
+            &[TextSpan {
+                range: 0..2,
+                value: 9
+            }]
+        );
+        assert_eq!(editors.selection(key).unwrap().range(), 4..6);
+
+        editors.key(&document, key, &letter("A"), Modifiers::NONE);
+        assert_eq!(editors.value(key).as_deref(), Some("猫\nAz"));
+        editors.set_text_colors(&document, key, text, colors, |_| panic!("stale colors"));
+        assert!(brush(second).is_none());
+        assert!(brush(first).is_some());
+        editors.set_text_colors(&document, key, "", Vec::new(), |_| unreachable!());
+        assert!(brush(first).is_none());
     }
 
     #[test]

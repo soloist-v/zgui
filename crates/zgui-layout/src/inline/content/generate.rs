@@ -19,6 +19,7 @@ use std::sync::Arc;
 use zgui_css::ComputedStyle;
 use zgui_css::values::text::TabSize;
 use zgui_dom::side::BoxKey;
+use zgui_dom::text::node::TextBrushes;
 use zgui_text::{Brush, StyledRun, TextMap, Transformer};
 use zgui_text_style::{LengthPercent, ParagraphStyle, TextPaint};
 
@@ -59,7 +60,7 @@ pub(crate) fn build(
         }
     }
 
-    let runs = builder.finish();
+    let runs = builder.finish(store);
     let sources = builder.runs.iter().map(|run| run.source).collect();
     Generated {
         key: std::sync::OnceLock::new(),
@@ -317,7 +318,7 @@ impl Builder {
     /// attributed to it. That is not the same as "where it started emitting": a collapsed space is
     /// emitted while the *next* run is being written and belongs to the previous one, and a run
     /// whose every character collapsed away is empty rather than absent.
-    fn finish(&self) -> Vec<StyledRun> {
+    fn finish(&self, store: &LayoutStore) -> Vec<StyledRun> {
         let mut runs = Vec::with_capacity(self.runs.len());
         let mut next = 0;
         for (index, pending) in self.runs.iter().enumerate() {
@@ -326,14 +327,76 @@ impl Builder {
             } else {
                 pending.end.max(next)
             };
-            runs.push(StyledRun {
-                text: next..end,
-                style: pending.style.clone(),
-                brush: pending.brush,
-            });
+            if let Some(brushes) = store.text_brushes(pending.source).filter(|_| next < end) {
+                self.color_run(&mut runs, index, next..end, pending, brushes);
+            } else {
+                runs.push(StyledRun {
+                    text: next..end,
+                    style: pending.style.clone(),
+                    brush: pending.brush,
+                });
+            }
             next = end;
         }
         runs
+    }
+
+    /// Splits the paint runs through the offset map. Source runs keep their original indices.
+    fn color_run(
+        &self,
+        runs: &mut Vec<StyledRun>,
+        index: usize,
+        range: Range<usize>,
+        pending: &Pending,
+        brushes: &TextBrushes,
+    ) {
+        let first = runs.len();
+        let mut push = |text: Range<usize>, brush| {
+            if text.is_empty() {
+                return;
+            }
+            if runs.len() > first
+                && let Some(last) = runs.last_mut()
+                && last.brush == brush
+                && last.text.end == text.start
+            {
+                last.text.end = text.end;
+            } else {
+                runs.push(StyledRun {
+                    text,
+                    style: pending.style.clone(),
+                    brush,
+                });
+            }
+        };
+        let mut cursor = range.start;
+        let mut brushes = brushes.iter().peekable();
+        let segments = self.map.segments();
+        let start = segments.partition_point(|segment| segment.run < index);
+        for segment in segments[start..]
+            .iter()
+            .take_while(|segment| segment.run == index)
+        {
+            let source_end = segment.offset + segment.generated.len();
+            while let Some(span) = brushes.peek() {
+                if span.range.start >= source_end {
+                    break;
+                }
+                if span.range.end > segment.offset {
+                    let generated = segment.generated.start;
+                    let from = generated + span.range.start.saturating_sub(segment.offset);
+                    let to = generated + span.range.end.min(source_end) - segment.offset;
+                    push(cursor..from, pending.brush);
+                    push(from..to, zgui_scene::PaintSlot(span.value));
+                    cursor = to;
+                    if span.range.end >= source_end {
+                        break;
+                    }
+                }
+                brushes.next();
+            }
+        }
+        push(cursor..range.end, pending.brush);
     }
 }
 

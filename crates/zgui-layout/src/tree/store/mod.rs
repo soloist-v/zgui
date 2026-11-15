@@ -26,6 +26,7 @@ use zgui_arena::{ArenaKind, ChunkArena, DocumentId, DomainId, PagedVec};
 use zgui_css::ComputedStyle;
 use zgui_dom::NodeKey;
 use zgui_dom::side::{BoxKey, BoxList};
+use zgui_dom::text::node::TextBrushes;
 use zgui_profile::{Counter, counter};
 
 use crate::boxtree::absolute::Declared;
@@ -72,6 +73,8 @@ pub struct LayoutStore {
     replaced: PagedVec<BoxKey, Option<ReplacedBox>, 64>,
     /// Registry references held only by custom boxes.
     custom: PagedVec<BoxKey, Option<CustomBox>, 64>,
+    /// Foreground overrides held only by decorated text boxes.
+    text_brushes: PagedVec<BoxKey, Option<TextBrushes>, 64>,
     /// Where each out-of-flow box was written, held only by re-parented boxes.
     declared: PagedVec<BoxKey, Option<Declared>, 64>,
     /// The boxes whose style puts them in a class some pass has to visit.
@@ -223,6 +226,7 @@ impl LayoutStore {
             layout: PagedVec::for_domain(box_domain),
             replaced: PagedVec::for_domain(box_domain),
             custom: PagedVec::for_domain(box_domain),
+            text_brushes: PagedVec::for_domain(box_domain),
             declared: PagedVec::for_domain(box_domain),
             rosters: Rosters::default(),
             styles: StyleTable::default(),
@@ -691,6 +695,7 @@ impl LayoutStore {
         self.layout.clear(key);
         self.replaced.clear(key);
         self.custom.clear(key);
+        self.text_brushes.clear(key);
         self.declared.clear(key);
         if self.root == Some(key) {
             self.root = None;
@@ -733,6 +738,7 @@ impl LayoutStore {
         self.layout.compact_by(Option::is_none);
         self.replaced.compact_by(Option::is_none);
         self.custom.compact_by(Option::is_none);
+        self.text_brushes.compact();
         self.declared.compact_by(Option::is_none);
         self.style_slots.compact_by(Option::is_none);
     }
@@ -740,6 +746,18 @@ impl LayoutStore {
     /// The boxes one element generated, in document order.
     pub fn boxes_of(&self, node: NodeKey) -> &[BoxKey] {
         self.boxes_of_node.get(node).map_or(&[], |list| &list[..])
+    }
+
+    pub(crate) fn text_brushes(&self, key: BoxKey) -> Option<&TextBrushes> {
+        self.text_brushes.get(key)?.as_ref()
+    }
+
+    pub(crate) fn set_text_brushes(&mut self, key: BoxKey, brushes: Option<TextBrushes>) {
+        if let Some(brushes) = brushes {
+            self.text_brushes.replace(key, Some(brushes));
+        } else {
+            self.text_brushes.clear(key);
+        }
     }
 
     /// Walks every live box, in no particular order.

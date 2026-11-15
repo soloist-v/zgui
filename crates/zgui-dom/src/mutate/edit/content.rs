@@ -52,6 +52,19 @@ impl Edit<'_> {
         ancestors::mark(self.store(), node, Dirty::RESHAPE | Dirty::A11Y);
     }
 
+    /// Updates a text node's foreground brushes without changing its contents.
+    pub fn set_text_brushes(
+        &mut self,
+        node: NodeIndex,
+        brushes: Option<crate::text::node::TextBrushes>,
+    ) {
+        let store = self.store();
+        debug_assert_eq!(store.core(node).kind(), NodeKind::Text);
+        if crate::text::node::set_text_brushes(store, node, brushes) {
+            ancestors::mark(store, node, Dirty::RESHAPE);
+        }
+    }
+
     /// Sets or clears what `node` means, for the accessibility projection.
     ///
     /// # Panics

@@ -62,6 +62,8 @@ pub struct TextPaintTable {
     slots: Vec<TextPaint>,
     /// Caller key to slot.
     by_key: FxHashMap<u64, PaintSlot>,
+    /// Fixed palette colors independent of the cascade.
+    solid: FxHashMap<[u8; 3], PaintSlot>,
     /// How many keys resolve to each slot, indexed by slot. [`RELEASED`] marks a released slot.
     refs: Vec<u32>,
     /// The released slots, claimed again before the table grows.
@@ -111,21 +113,35 @@ impl TextPaintTable {
         if let Some(slot) = self.by_key.get(&key) {
             return *slot;
         }
-        let paint = build();
+        let slot = self.claim(build());
+        self.by_key.insert(key, slot);
+        slot
+    }
+
+    /// The stable slot for an opaque sRGB color from a fixed palette.
+    pub fn solid_slot(&mut self, rgb: [u8; 3]) -> PaintSlot {
+        if let Some(slot) = self.solid.get(&rgb) {
+            return *slot;
+        }
+        let [red, green, blue] = rgb.map(|channel| f32::from(channel) / 255.0);
+        let slot = self.claim(TextPaint::new(Color::srgb(red, green, blue, 1.0)));
+        self.solid.insert(rgb, slot);
+        slot
+    }
+
+    fn claim(&mut self, paint: TextPaint) -> PaintSlot {
         let slot = match self.free.pop() {
             Some(slot) => {
                 self.slots[slot.0 as usize] = paint;
-                self.refs[slot.0 as usize] = 0;
+                self.refs[slot.0 as usize] = 1;
                 slot
             }
             None => {
                 self.slots.push(paint);
-                self.refs.push(0);
+                self.refs.push(1);
                 PaintSlot(self.slots.len() as u32 - 1)
             }
         };
-        self.refs[slot.0 as usize] += 1;
-        self.by_key.insert(key, slot);
         self.claims += 1;
         slot
     }
@@ -234,7 +250,7 @@ impl TextPaintTable {
     /// whether the table is keeping up with a document whose cascade results are being replaced
     /// every frame.
     pub fn keys(&self) -> usize {
-        self.by_key.len()
+        self.by_key.len() + self.solid.len()
     }
 
     /// The brush in `slot`.

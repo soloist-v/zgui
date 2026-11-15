@@ -2,8 +2,17 @@
 
 use core::borrow::Borrow;
 use core::fmt::{self, Debug, Display};
-use core::ops::Deref;
+use core::ops::{Deref, Range};
 use std::sync::Arc;
+
+/// A value applied to a range of UTF-8 bytes in a text buffer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextSpan<T> {
+    /// The byte range, bounded by character boundaries.
+    pub range: Range<usize>,
+    /// The value applied to those bytes.
+    pub value: T,
+}
 
 /// An immutable string whose clone is a refcount bump.
 ///

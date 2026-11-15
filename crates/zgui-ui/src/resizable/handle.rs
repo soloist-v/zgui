@@ -53,6 +53,9 @@ pub fn ResizableHandle(
     /// What the divider is called, for a reader.
     #[prop(into, optional)]
     label: Option<String>,
+    /// Position among the group's panels and handles. Set it on every child of a dynamic group.
+    #[prop(optional)]
+    order: Option<u64>,
     /// Classes merged after the divider's own.
     #[prop(into, optional)]
     class: Classes,
@@ -62,7 +65,7 @@ pub fn ResizableHandle(
 ) -> impl IntoView {
     install_stylesheet(SHEET, ResizableStyle::CSS);
     let context = ResizableContext::current();
-    let id = context.map(ResizableContext::register_handle);
+    let id = context.map(|group| group.register_handle_at(order));
     let direction = context.map_or(Orientation::Horizontal, ResizableContext::direction);
     let vertical = matches!(direction, Orientation::Vertical);
 

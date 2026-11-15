@@ -1,8 +1,38 @@
 //! Text content, and where it is kept.
 
+use std::sync::Arc;
+
+use zgui_vocab::text::TextSpan;
+
 use crate::arena::store::DocumentStore;
 use crate::id::node_key::NodeIndex;
 use crate::node::kind::NodeKind;
+
+/// Brush slots for disjoint byte ranges in a text node.
+pub type TextBrushes = Arc<[TextSpan<u32>]>;
+
+/// The optional foreground brush overrides for this text node.
+pub fn text_brushes(store: &DocumentStore, index: NodeIndex) -> Option<&TextBrushes> {
+    store
+        .columns()
+        .text_brushes
+        .get(store.key_of(index))?
+        .as_ref()
+}
+
+/// Replaces the text node's brush overrides and reports a change.
+pub(crate) fn set_text_brushes(
+    store: &mut DocumentStore,
+    index: NodeIndex,
+    brushes: Option<TextBrushes>,
+) -> bool {
+    if text_brushes(store, index) == brushes.as_ref() {
+        return false;
+    }
+    let key = store.key_of(index);
+    store.columns_mut().text_brushes.replace(key, brushes);
+    true
+}
 
 /// The text `index` holds, or [`None`] if it is not a text node or holds nothing.
 ///
@@ -31,7 +61,9 @@ pub fn set_text(store: &mut DocumentStore, index: NodeIndex, text: &str) {
         "only a text node holds text"
     );
     let key = store.key_of(index);
-    *store.columns_mut().text.get_mut(key) = Some(text.into());
+    let columns = store.columns_mut();
+    *columns.text.get_mut(key) = Some(text.into());
+    columns.text_brushes.clear(key);
 }
 
 #[cfg(test)]

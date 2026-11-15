@@ -35,6 +35,7 @@ style! { pub ResizableStyle =>
         border: none;
         padding: 0;
         background-color: transparent;
+        cursor: ew-resize;
     }"
     ".zui-resizable__line {
         position: absolute;
@@ -48,6 +49,7 @@ style! { pub ResizableStyle =>
         width: auto;
         height: 9px;
         margin: -4px 0;
+        cursor: ns-resize;
     }"
     ":scope[data-direction=\"vertical\"] > .zui-resizable__handle > .zui-resizable__line {
         top: 4px;
