@@ -393,6 +393,71 @@ fn a_backdrop_with_a_small_or_zero_blur_is_redrawn_without_a_seam() {
     }
 }
 
+/// A page, three rectangles, an opaque panel over them, and a translucent rectangle at `x` on the
+/// panel.
+fn covered(x: f32) -> Scene {
+    let mut scene = Scene::new();
+    scene.begin_frame(Size::new(SIDE, SIDE));
+    let solid = |scene: &mut Scene, bounds: (f32, f32, f32, f32), color: zgui_color::Color| {
+        let paint = scene.paints.add(zgui_scene::Paint::Solid(color));
+        scene.push_quad(Quad::filled(
+            rect(bounds.0, bounds.1, bounds.2, bounds.3),
+            paint,
+        ));
+    };
+    solid(
+        &mut scene,
+        (0.0, 0.0, SIDE as f32, SIDE as f32),
+        opaque(255, 255, 255),
+    );
+    solid(&mut scene, (10.0, 10.0, 60.0, 30.0), opaque(200, 30, 30));
+    solid(&mut scene, (40.0, 30.0, 60.0, 50.0), opaque(30, 160, 30));
+    solid(&mut scene, (20.0, 70.0, 80.0, 40.0), opaque(240, 200, 20));
+    solid(&mut scene, (16.0, 16.0, 96.0, 96.0), opaque(20, 40, 160));
+    solid(
+        &mut scene,
+        (x, 48.0, 20.0, 20.0),
+        zgui_color::Color::srgb_u8(255, 255, 255, 128),
+    );
+    scene.finish(&DamageSet::full());
+    scene
+}
+
+#[test]
+fn a_rectangle_under_an_opaque_fill_is_redrawn_to_the_frame_drawn_whole() {
+    // The replay of a damage rectangle starts at the latest opaque fill that covers it. The fill
+    // here is the fifth quad, so the erasure and four quads are left out, and the translucent
+    // rectangle blends with the fill alone.
+    let Some((mut tracked, mut whole_surface)) = support::renderer_pair() else {
+        return;
+    };
+    let mut covers = Vec::new();
+    covered(30.0).opaque_covers(&mut covers);
+    assert!(
+        covers.iter().any(|cover| cover.at == 4),
+        "the fixture's panel is not an opaque cover: {covers:?}"
+    );
+
+    present(&mut tracked, &covered(30.0));
+    for step in 1..6 {
+        let (was, is) = (30.0 + 6.0 * (step - 1) as f32, 30.0 + 6.0 * step as f32);
+        let mut damage: DamageSet = DamageSet::new();
+        damage.absorb(whole(rect(was, 48.0, 20.0, 20.0)));
+        damage.absorb(whole(rect(is, 48.0, 20.0, 20.0)));
+        let outcome = tracked.draw(&covered(is), &damage);
+        assert!(outcome.retires_damage(), "{outcome:?}");
+        let damaged = tracked
+            .read_presented()
+            .expect("a stand-in surface can be read back");
+        let full = present(&mut whole_surface, &covered(is));
+        assert_eq!(
+            damaged.max_difference(&full),
+            0,
+            "step {step}: the rectangle under the fill differs from the frame drawn whole"
+        );
+    }
+}
+
 #[test]
 fn nothing_outside_a_damage_rectangle_is_touched() {
     // The mechanism, rather than the outcome: a frame whose damage names one corner has to leave
@@ -996,4 +1061,91 @@ fn a_backdrop_is_drawn_where_its_coordinate_system_now_is() {
             "shifted by {shift}: the backdrop under the system differs from the backdrop drawn there"
         );
     }
+}
+
+/// The vertical bands `rects` touch, merged the way whatever copies a frame out wants them.
+///
+/// Worked out here from the rectangles the frame reported rather than by calling the renderer's
+/// own helper, so the two answers are checked against each other.
+fn bands(rects: &[Rect<i32, Device>]) -> Vec<core::ops::Range<u32>> {
+    let mut spans: Vec<core::ops::Range<u32>> = rects
+        .iter()
+        .filter(|rect| rect.size.height > 0)
+        .map(|rect| {
+            let top = rect.origin.y.max(0) as u32;
+            top..rect.origin.y.saturating_add(rect.size.height).max(0) as u32
+        })
+        .collect();
+    spans.sort_unstable_by_key(|band| band.start);
+    let mut merged: Vec<core::ops::Range<u32>> = Vec::new();
+    for span in spans {
+        match merged.last_mut() {
+            Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
+            _ => merged.push(span),
+        }
+    }
+    merged
+}
+
+#[test]
+fn a_frame_says_which_rectangles_and_rows_it_drew() {
+    // Nothing else in this crate reads the answer, so nothing else fails when it is empty. A
+    // console copies exactly these rectangles onto the buffer its display scans out of, and a
+    // frame that reports none is copied nowhere: the display then holds whatever its buffer was
+    // allocated with, which is black. That is a defect no pixel assertion in this file can see,
+    // because the frame itself is drawn correctly either way.
+    let Some(mut renderer) = plain_renderer() else {
+        return;
+    };
+    let surface = Rect::new(Point::new(0, 0), Size::new(SIDE, SIDE));
+
+    let items = base();
+    present(&mut renderer, &build(&items));
+    assert_eq!(
+        renderer.composed_rects(),
+        [surface],
+        "a frame drawn against the whole surface drew the whole surface"
+    );
+    assert_eq!(
+        renderer.composed_rows(),
+        bands(&[surface]),
+        "and its rows are the whole of it"
+    );
+
+    // One rectangle changes colour, so the damage is that rectangle and nothing like the surface.
+    let mut recoloured = items.clone();
+    recoloured[2].color = [10, 220, 10];
+    let damage = damage_between(&items, &recoloured);
+    let outcome = renderer.draw(&build(&recoloured), &damage);
+    assert!(outcome.retires_damage(), "{outcome:?}");
+
+    let reported = renderer.composed_rects().to_vec();
+    assert!(
+        !reported.is_empty(),
+        "a damaged frame has to say what it drew, and this one said nothing"
+    );
+    let covered: i64 = reported
+        .iter()
+        .map(|rect| i64::from(rect.size.width) * i64::from(rect.size.height))
+        .sum();
+    assert!(
+        covered < i64::from(SIDE) * i64::from(SIDE),
+        "this frame redrew one rectangle, so its report has to be smaller than the surface: \
+         {reported:?}"
+    );
+    // The ink that changed has to be inside what the frame says it drew, or whatever copies the
+    // frame out leaves part of the change behind on the screen.
+    let changed = Point::new(
+        recoloured[2].bounds.0 as i32 + recoloured[2].bounds.2 as i32 / 2,
+        recoloured[2].bounds.1 as i32 + recoloured[2].bounds.3 as i32 / 2,
+    );
+    assert!(
+        reported.iter().any(|rect| rect.contains(changed)),
+        "the rectangle that changed at {changed:?} is outside the report: {reported:?}"
+    );
+    assert_eq!(
+        renderer.composed_rows(),
+        bands(&reported),
+        "the rows and the rectangles have to be the same answer"
+    );
 }
