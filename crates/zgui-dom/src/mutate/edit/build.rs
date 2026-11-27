@@ -124,21 +124,31 @@ impl Edit<'_> {
         ancestors::mark(store, parent, Dirty::CHILDREN);
         // The parent's readers union may have grown by what the child's subtree reads.
         crate::side::readers::mark_stale(store, parent);
+        // A text node has no style of its own, so the style engine skips it and `RESTYLE` would
+        // produce no layout or paint damage; mark shaping on the text node and layout/paint on its
+        // parent directly, matching `set_text` and `remove`.
+        let is_text = store.core(child).kind() == NodeKind::Text;
+        let child_mark = if is_text {
+            Dirty::RESHAPE
+        } else {
+            Dirty::RESTYLE
+        };
         if moved && old_parent == Some(parent) {
             // A node that moved among its own siblings is the same accessibility node it was,
             // with the same children below it; what changed is the parent's child list, and where
             // the node is, which the fragment pass reports when it carries the node's boxes.
-            ancestors::mark(store, child, Dirty::RESTYLE);
+            ancestors::mark(store, child, child_mark);
             ancestors::mark(store, parent, Dirty::A11Y);
         } else {
-            ancestors::mark(store, child, Dirty::RESTYLE | Dirty::A11Y);
+            ancestors::mark(store, child, child_mark | Dirty::A11Y);
         }
-        if moved {
+        if moved || is_text {
             // A node that moved changes where its siblings are laid out and drawn without any of
-            // them changing, exactly as a removal does — so the parent owes the same layout and
-            // paint a removal owes it. Nothing else records that: a reorder restyles nothing and
-            // rebuilds no box, and a fragment pass that read only the marks would find the parent
-            // where it was, holding the result it had, and leave every moved row where it stood.
+            // them changing, exactly as a removal does — and a newly inserted text node is
+            // invisible to the style engine, so nothing else records that its parent owes layout
+            // and paint. Without this mark a fragment pass that read only the marks would find the
+            // parent where it was, holding the result it had, and leave every moved row or newly
+            // inserted text unseen.
             ancestors::mark(store, parent, Dirty::RELAYOUT | Dirty::REPAINT);
         }
         // Only a move to another parent changes what the subtree inherits. A move among its own

@@ -472,3 +472,42 @@ fn a_nested_batch_that_unwinds_poisons_even_when_its_caller_catches_it() {
     assert!(document.is_poisoned());
     assert_eq!(document.edit(&EverythingMatters, |_| ()), Err(Poisoned));
 }
+
+/// Inserting a fresh text node is invisible to the style engine, so it must mark shaping on the
+/// text node and layout/paint on its parent directly (reaching the root).
+#[test]
+fn inserting_a_new_text_node_marks_reshape_relayout_and_repaint() {
+    let (mut document, root, children) = tree(1);
+    let container = children[0];
+    edit::retire(&mut document);
+    zgui_dom::dirty::walk::walk(
+        document.store_mut(),
+        root,
+        Dirty::all(),
+        &mut |_, _| {},
+    );
+
+    let text = document
+        .edit(&EverythingMatters, |batch| {
+            let text = batch.create_text("\n");
+            batch.insert_before(container, text, None);
+            text
+        })
+        .expect("the document is not poisoned");
+
+    let text_own = document.store().core(text).dirty().own();
+    let parent_own = document.store().core(container).dirty().own();
+    let root_subtree = document.store().core(root).dirty().subtree();
+    assert!(
+        text_own.contains(Dirty::RESHAPE | Dirty::A11Y),
+        "a newly inserted text node owes reshape and a11y: {text_own:?}"
+    );
+    assert!(
+        parent_own.contains(Dirty::CHILDREN | Dirty::RELAYOUT | Dirty::REPAINT),
+        "a container that gained a text node owes children, relayout and repaint: {parent_own:?}"
+    );
+    assert!(
+        root_subtree.contains(Dirty::RELAYOUT | Dirty::REPAINT | Dirty::RESHAPE),
+        "ancestors must see layout/paint/reshape obligations for the inserted text node: {root_subtree:?}"
+    );
+}

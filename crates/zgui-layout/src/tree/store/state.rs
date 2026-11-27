@@ -31,6 +31,9 @@ pub(crate) struct BoxLayout {
     pub(crate) probe_memo: Option<Box<crate::inline::measure::ProbeMemo>>,
     /// Whether this box is on [`LayoutStore::noted`].
     pub(crate) noted: bool,
+    /// Whether this box is on [`LayoutStore::fragment_chain`], meaning a box below it was
+    /// structurally added, replaced or removed since the last fragment pass.
+    pub(crate) fragment_chain: bool,
     /// What the engine recorded about this box's absolutely positioned children, so that one of
     /// them can be placed again without the box running its own algorithm.
     pub(crate) absolute: Option<Box<cephal::tree::AbsoluteContext>>,

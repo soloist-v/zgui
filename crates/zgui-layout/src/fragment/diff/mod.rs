@@ -222,6 +222,7 @@ pub fn rebuild_in(
     let root_source = pass.store.node(root).source;
     pass.dirty.retire(root_source, ENTERS | Dirty::REBREAK);
     pass.store.forget_recolours();
+    crate::tree::dirty::clear_fragment_chain(pass.store);
     let restacked = pass.restacked || pass.renumber;
     // Every fragment that ceased to exist since the last pass, including the ones belonging to
     // boxes this walk never reached because they are no longer in the tree. Their entries would
@@ -1326,6 +1327,9 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
             return None;
         }
         let state = self.store.state(child)?;
+        if state.fragment_chain {
+            return None;
+        }
         let (new, old) = (state.unrounded, state.composed);
         // Everything but where it is. The engine's `order` is left out on purpose: it is the
         // child's index among its siblings, which a reorder moves for every row, and painting
@@ -1389,7 +1393,7 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
             && self
                 .store
                 .state(child)
-                .is_some_and(|state| state.unrounded == state.composed)
+                .is_some_and(|state| !state.fragment_chain && state.unrounded == state.composed)
     }
 
     /// What one box owes, read under the element it came from or the one it was generated for.

@@ -32,7 +32,7 @@ use crate::boxtree::build::{blockify_item, build_subtree};
 use crate::boxtree::patch::structure;
 use crate::boxtree::patch::subtree::children::plan::{Plan, Step};
 use crate::node::kind::FormattingContext;
-use crate::tree::dirty::mark_dirty;
+use crate::tree::dirty::{mark_dirty, mark_fragment_chain};
 use crate::tree::store::LayoutStore;
 
 /// What one call to [`splice`] did.
@@ -127,10 +127,12 @@ pub(super) fn splice(
     attach_all(store, &fresh);
     for key in grown {
         mark_dirty(store, key);
+        mark_fragment_chain(store, key);
     }
     // A container whose child list moved is a container whose own size was computed from the children
     // it used to have, and so was every ancestor's.
     mark_dirty(store, plan.container);
+    mark_fragment_chain(store, plan.container);
     crate::boxtree::percent::refresh(store, plan.container);
     Some(Spliced {
         built: made.built,

@@ -117,6 +117,7 @@ pub fn build(store: &mut LayoutStore, document: &Document) -> Option<BoxKey> {
     for key in store.keys() {
         store.remove(key);
     }
+    crate::tree::dirty::clear_fragment_chain(store);
     let mut builder = Builder {
         store,
         document,

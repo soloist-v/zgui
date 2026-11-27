@@ -59,6 +59,7 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
     pub(super) fn repaint_only(&mut self, root: BoxKey) -> bool {
         if !self.store.recolours_stand()
             || !self.store.retired_fragments().is_empty()
+            || self.store.has_fragment_chain()
             || self.store.fragments_of_box(root).is_empty()
         {
             return false;

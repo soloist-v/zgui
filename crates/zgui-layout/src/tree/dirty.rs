@@ -71,6 +71,38 @@ pub(crate) fn clear_chain(store: &mut LayoutStore) {
     }
 }
 
+/// Marks `box_` and every ancestor up to the root as holding a structural box-tree change for the
+/// next fragment pass.
+///
+/// Unlike [`CHAIN`], which layout retires once sizes settle, this flag survives layout and is read
+/// by the fragment pass so `can_skip`, `layout_shift` and the repaint-only walk never skip an
+/// ancestor whose own geometry stood still while a descendant box was replaced with an uncomposed
+/// one.
+pub(crate) fn mark_fragment_chain(store: &mut LayoutStore, box_: BoxKey) {
+    let mut next = Some(box_);
+    while let Some(key) = next {
+        let Some(state) = store.state(key) else {
+            break;
+        };
+        if state.fragment_chain {
+            break;
+        }
+        store.state_mut(key).fragment_chain = true;
+        store.fragment_chain.push(key);
+        next = store.get(key).and_then(|node| node.parent);
+    }
+}
+
+/// Clears the structural fragment-chain flags after the fragment pass (or a full box-tree rebuild).
+pub(crate) fn clear_fragment_chain(store: &mut LayoutStore) {
+    let chain = core::mem::take(&mut store.fragment_chain);
+    for key in chain {
+        if store.state(key).is_some() {
+            store.state_mut(key).fragment_chain = false;
+        }
+    }
+}
+
 /// Whether `box_` is holding no layout answer, or is queued for one.
 pub fn is_dirty(store: &LayoutStore, box_: BoxKey) -> bool {
     store.state(box_).is_none_or(|state| {

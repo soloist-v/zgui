@@ -8,7 +8,7 @@
 
 use zgui_dom::side::BoxKey;
 
-use crate::tree::dirty::mark_dirty;
+use crate::tree::dirty::{mark_dirty, mark_fragment_chain};
 use crate::tree::store::LayoutStore;
 
 /// Removes one box and everything below it, and invalidates every ancestor's layout.
@@ -24,6 +24,7 @@ pub fn detach(store: &mut LayoutStore, key: BoxKey) -> u32 {
     }
     let removed = remove_subtree(store, key);
     mark_dirty(store, parent);
+    mark_fragment_chain(store, parent);
     crate::boxtree::percent::refresh(store, parent);
     removed
 }
@@ -95,6 +96,7 @@ pub fn replace(store: &mut LayoutStore, old: BoxKey, new: BoxKey) -> bool {
     }
     remove_subtree(store, old);
     mark_dirty(store, parent);
+    mark_fragment_chain(store, parent);
     crate::boxtree::percent::refresh(store, parent);
     true
 }

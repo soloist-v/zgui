@@ -660,3 +660,69 @@ fn a_resized_box_damages_its_old_ink_where_the_last_publish_drew_it() {
         frame.damage.rects()
     );
 }
+
+/// Replacing a descendant box inside a fixed-size container leaves the container's own geometry
+/// unchanged and creates a fresh box with zero fragments. Even with no document dirty marks, the
+/// structural fragment chain must prevent `can_skip` from skipping the container and stranding the
+/// replacement box without fragments.
+#[test]
+fn a_spliced_box_inside_a_fixed_container_still_gets_fragments_without_document_marks() {
+    let mut fixture = Fixture::new(
+        Element::new("root").children(vec![Element::new("wrap").children(vec![
+            Element::new("editor").text("line1\n"),
+        ])]),
+        "root { display: flex; flex-direction: column; width: 200px; height: 200px }
+         wrap { display: flex; flex: 1 1 0; min-height: 0 }
+         editor { display: block; flex: 1 1 0; width: 100%; height: 100%; overflow: auto }",
+    );
+    let mut store = fixture.box_tree();
+    let mut content = measurer();
+    let mut frame = lay_out(&mut store, &mut content, 200.0, 200.0);
+    let root = store.root().expect("a root");
+    let doc_root = fixture.document.root_index().expect("a root element");
+    let _ = zgui_layout::boxtree::retire(&mut fixture.document, doc_root);
+
+    let editor = {
+        let doc = fixture.document.store();
+        let wrap = doc.core(fixture.root).first_child().expect("wrap");
+        doc.core(wrap).first_child().expect("editor")
+    };
+    let editor_key = fixture.document.store().key_of(editor);
+    let old_box = store.boxes_of(editor_key)[0];
+    assert!(
+        !store.fragments_of_box(old_box).is_empty(),
+        "initial layout composed the editor"
+    );
+
+    // Insert a text node and splice the editor's box subtree, replacing `old_box` with a fresh box.
+    fixture.edit_and_sync_boxes(&mut store, |edit| {
+        let newline = edit.create_text("\n");
+        edit.insert_before(editor, newline, None);
+    });
+    assert_eq!(
+        store.root(),
+        Some(root),
+        "the edit must take the incremental splice path rather than rebuilding the root"
+    );
+    let new_box = store.boxes_of(editor_key)[0];
+    assert_ne!(new_box, old_box, "the splice replaced the editor box");
+    assert!(
+        store.fragments_of_box(new_box).is_empty(),
+        "the replacement box starts with no fragments"
+    );
+
+    support::lay_out_only(&mut store, &mut content, 200.0, 200.0);
+    frame.damage = DamageSet::new();
+    // Pass zero document marks on purpose so this test specifically exercises the box-tree
+    // fragment-chain invariant rather than relying on DOM dirty bits.
+    let mut no_marks = OnlyThis {
+        node: None,
+        bits: Dirty::empty(),
+        marked: Vec::new(),
+    };
+    fragments(&mut frame, &mut store, root, &mut no_marks);
+    assert!(
+        !store.fragments_of_box(new_box).is_empty(),
+        "the replacement box was skipped by fragment diff and left with zero fragments"
+    );
+}

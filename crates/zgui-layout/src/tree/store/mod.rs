@@ -111,6 +111,8 @@ pub struct LayoutStore {
     changed: Vec<BoxKey>,
     /// Boxes carrying the chain bit, see [`crate::tree::dirty`].
     pub(crate) chain: Vec<BoxKey>,
+    /// Boxes carrying the structural fragment-chain bit, see [`crate::tree::dirty`].
+    pub(crate) fragment_chain: Vec<BoxKey>,
     /// The box the document is laid out from.
     root: Option<BoxKey>,
     /// Which boxes each element generated, in document order.
@@ -243,6 +245,7 @@ impl LayoutStore {
             kept_scratch: Default::default(),
             changed: Vec::new(),
             chain: Vec::new(),
+            fragment_chain: Vec::new(),
             root: None,
             boxes_of_node: PagedVec::for_domain(zgui_dom::id::document_id::node_domain(document)),
             fragments: ChunkArena::new(fragment_domain),
@@ -276,6 +279,11 @@ impl LayoutStore {
     /// How many boxes are live.
     pub fn len(&self) -> u32 {
         self.boxes.len()
+    }
+
+    /// Whether a structural box-tree patch ran since the last fragment pass.
+    pub(crate) fn has_fragment_chain(&self) -> bool {
+        !self.fragment_chain.is_empty()
     }
 
     /// Whether the document generated no boxes.

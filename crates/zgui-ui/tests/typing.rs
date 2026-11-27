@@ -565,3 +565,106 @@ fn a_full_redraw_after_a_value_is_loaded_into_a_focused_field_draws_the_lines_be
         "the second line lost its letters"
     );
 }
+
+// ---- pressing Enter repeatedly in a fixed-size scrollable textarea ----------------------------
+
+#[test]
+fn pressing_enter_twice_at_a_non_last_line_end_in_a_fixed_textarea_keeps_its_content_drawn() {
+    const FIXED_SHEET: &str = "
+        :root { background-color: #15181d; color: #e1e8f1; font-family: sans-serif; }
+        .editor-window { display: flex; flex-direction: column; width: 100%; height: 100%; }
+        .editor-field-wrap { flex: 1 1 0; min-height: 0; display: flex; }
+        .editor-field-wrap .editor-field {
+            flex: 1 1 0;
+            min-height: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            border: none;
+            border-radius: 0;
+            outline: none;
+            font-family: monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            padding: 12px;
+        }
+        .editor-field-wrap .editor-field:focus-visible { outline: none; box-shadow: none; }
+    ";
+    let value: RwSignal<String, zgui::reactive::LocalStorage> =
+        RwSignal::new_local("line1\nline2\n".to_owned());
+    let slot: Rc<RefCell<Option<NodeRef>>> = Rc::default();
+    let slot_view = Rc::clone(&slot);
+    let Some(mut stage) = Stage::open(FIXED_SHEET, move || {
+        let field = NodeRef::new();
+        *slot_view.borrow_mut() = Some(field);
+        AnyView::new(view! {
+            ThemeProvider {
+                column(class = "editor-window") {
+                    column(class = "editor-field-wrap") {
+                        Textarea(
+                            value = value,
+                            node_ref = field,
+                            label = "Editor",
+                            class = "editor-field",
+                        )
+                    }
+                }
+            }
+        })
+    }) else {
+        eprintln!("skipped: no usable graphics device");
+        return;
+    };
+
+    let field_ref = slot.borrow().expect("field ref bound");
+    let field = field_ref.get_untracked().expect("field node bound");
+    stage.click(stage.centre_of(field));
+    // Caret at end of the first line, right before its existing `\n`.
+    field_ref.set_selection(5..5);
+    stage.settle();
+    stage.repaint();
+
+    let before_glyphs = spelling(&stage, field);
+    assert_eq!(before_glyphs.len(), 10, "both lines drew their glyphs");
+    let rect = stage.rect_of(field);
+    let bg = stage.composed_colours_in(rect).last().copied().unwrap();
+    let ink_pixels = |stage: &Stage| {
+        stage
+            .composed_colours_in(rect)
+            .into_iter()
+            .filter(|&c| c != bg)
+            .count()
+    };
+    let initial_ink = ink_pixels(&stage);
+    assert!(
+        initial_ink > 50,
+        "initial text is visibly painted on the composed surface (ink={initial_ink})"
+    );
+
+    for step in 1..=2 {
+        stage.press_named(NamedKey::Enter);
+        stage.settle();
+        assert!(
+            field_ref.window_bounds().is_some(),
+            "textarea lost its fragments after Enter #{step}"
+        );
+        let after_ink = ink_pixels(&stage);
+        assert!(
+            after_ink > 50,
+            "composed surface went blank without a forced full repaint after Enter #{step} (ink={after_ink})"
+        );
+        assert_eq!(
+            spelling(&stage, field).len(),
+            10,
+            "textarea glyphs vanished before forced repaint after Enter #{step}"
+        );
+    }
+    stage.repaint();
+    assert_eq!(
+        spelling(&stage, field).len(),
+        10,
+        "textarea glyphs vanished after full repaint"
+    );
+    assert_eq!(value.get_untracked(), "line1\n\n\nline2\n");
+    assert_eq!(text_of(&stage, field), "line1\n\n\nline2\n");
+}
